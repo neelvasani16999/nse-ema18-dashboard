@@ -1,4 +1,5 @@
 <title>NSE EMA18 Screener</title>
+<meta name="claude:search" content="A dashboard of NSE stocks whose quarterly close crosses the 18-period EMA, with confirmed and provisional crosses, buy setups, early setups and stocks near the EMA. Filter the list by direction, weekly agreement or symbol, and open a stock for its quarterly, weekly and daily charts beside the EMA, with a TradingView link. A dense stock-screener table with a quarter clock and count tiles.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -363,6 +364,7 @@ table.qt tr.form td { color: var(--prov); }
     setups: function (d) {
       var r = d.strategy || {}, ser = r.series || [];
       return ["Buy setups", "Confirmed bullish at the " + qLabel(d.completed_quarter) + " close and still above its exit level, with the weekly and daily closes above their 18 EMAs. " +
+        (r.early_setups ? "Early setups are stocks whose " + qLabel(d.completed_quarter) + " closed under its EMA18 but whose price is back above it now: the quarter is crossing up, and it can still fail. " : "") +
         "The daily cross up is at most " + r.daily_cross_within + " sessions old and the close no more than " + r.max_above_daily_ema_pct + "% above the 18-day EMA. " +
         (ser.length ? ser.join("/") + " series only, " : "Any series, ") + "₹" + r.min_turnover_cr + " crore or more traded a day."];
     },
@@ -375,7 +377,7 @@ table.qt tr.form td { color: var(--prov); }
 
   function chip(s) {
     var arrow = s.direction === "bullish" ? "▲" : "▼", dir = s.direction === "bullish" ? "Bullish" : "Bearish";
-    if (s.status === "setup") return '<span class="chip setup">▲ Setup</span>';
+    if (s.status === "setup") return '<span class="chip setup">▲ ' + (s.kind === "early" ? "Early setup" : "Setup") + '</span>';
     if (s.status === "confirmed") return '<span class="chip c-' + s.direction + '">' + arrow + " " + dir + '</span>';
     if (s.status === "provisional") return '<span class="chip p-' + s.direction + '">' + arrow + " " + dir + '?</span>';
     if (s.status === "near") return '<span class="chip watch">' + arrow + ' Watch</span>';
@@ -459,7 +461,11 @@ table.qt tr.form td { color: var(--prov); }
     var steps = [[f.confirmed_bullish, "confirmed bullish"], [f.above_exit_level, "above exit level"], [f.weekly_agrees, "weekly agrees"],
       [f.fresh_daily_cross, "fresh daily cross"], [f.series_ok, (r.series && r.series.length ? r.series.join("/") : "any") + " series"],
       [f.liquid, "₹" + r.min_turnover_cr + " cr+ a day"]];
-    return '<p class="funnel">' + steps.map(function (x) { return '<span><b class="num">' + x[0] + '</b> ' + esc(x[1]) + '</span>'; }).join('<i aria-hidden="true">›</i>') + '</p>';
+    var line = function (st) { return '<p class="funnel">' + st.map(function (x) { return '<span><b class="num">' + x[0] + '</b> ' + esc(x[1]) + '</span>'; }).join('<i aria-hidden="true">›</i>') + '</p>'; };
+    var e = f.early, out = line(steps);
+    if (e) out += line([[e.crossing_up, "crossing up now"], [e.weekly_agrees, "weekly agrees"], [e.fresh_daily_cross, "fresh daily cross"],
+      [e.series_ok, (r.series && r.series.length ? r.series.join("/") : "any") + " series"], [e.liquid, "₹" + r.min_turnover_cr + " cr+ a day"]]);
+    return out;
   }
   function renderList() {
     var d = S.data, c = COPY[S.tab](d), rows = visible(), group = groups()[S.tab], all = group.length;
@@ -599,7 +605,9 @@ table.qt tr.form td { color: var(--prov); }
     var fq = qLabel(S.data.forming_quarter), up = it.direction === "bullish", side = up ? "above" : "below";
     var L = lv != null ? "<b>" + rs(lv) + "</b>" : "the EMA";
     switch (it.status) {
-      case "setup": return "<b>Buy setup.</b> Confirmed bullish at the " + qLabel(it.quarter) + " close, and the week and the day agree. Stop " + rs(it.stop) +
+      case "setup": return (it.kind === "early" ? "<b>Early buy setup.</b> Its last quarter closed under the EMA18 and this close is back above it, so " + qLabel(it.quarter) +
+        " is crossing up; it is only confirmed if the quarter closes above it, and a close back under the EMA is a sell. The week and the day agree. Stop " :
+        "<b>Buy setup.</b> Confirmed bullish at the " + qLabel(it.quarter) + " close, and the week and the day agree. Stop ") + rs(it.stop) +
         ": the higher of its exit level " + rs(it.key) + " and " + ((S.data.strategy || {}).stop_loss_pct || 15) + "% below this close, so " + it.risk_pct.toFixed(1) + "% at risk." +
         (it.max_buy ? " Pay at most " + rs(it.max_buy) + " with a limit order; if it opens higher, skip the day." : "");
       case "confirmed": return "<b>Confirmed " + it.direction + "</b> at the " + qLabel(it.quarter) + " close: " + rs(it.cross_close) + " against an EMA18 of " + rs(it.cross_ema) + ".";
@@ -733,6 +741,8 @@ table.qt tr.form td { color: var(--prov); }
         r.stop_loss_pct + "% below the close. A holding is sold on a close below its exit level, a close " + r.stop_loss_pct + "% below the buy price" +
         (r.trail_after_gain_pct != null ? ", or, once it has been up " + r.trail_after_gain_pct + "%, a week closing below its 18-week EMA" : "") +
         "." + (r.max_buy_above_close_pct != null ? " Buy with a limit order at most " + r.max_buy_above_close_pct + "% above the setup's close." : "") +
+        (r.early_setups ? " Early setups buy a quarter while it is crossing up; the same sell rules apply." : "") +
+        (r.rebuy_same_quarter === false ? " A stock that was sold is not bought again in the same quarter." : "") +
         " Holdings and their sell alerts are private and never appear on this page.";
       $("strategy-note").hidden = false;
     }
